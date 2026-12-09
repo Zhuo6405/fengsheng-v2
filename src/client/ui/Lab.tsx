@@ -173,6 +173,7 @@ export function Lab() {
             <option value={2}>v2 編號先寫、限制長度</option>
             <option value={3}>v3 加判斷要點</option>
             <option value={4}>v4 加局勢整理</option>
+            <option value={5}>v5 依實戰再修正</option>
           </select>
         </label>
         <label>

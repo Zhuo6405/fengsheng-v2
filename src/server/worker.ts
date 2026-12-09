@@ -587,6 +587,9 @@ export class Room extends DurableObject<Env> {
     if (!d || !name || !text) return
     const now = Date.now()
     if (now - (this.lastSay.get(seat) ?? 0) < SAY_GAP_MS) return
+    // 模型有時會一直講同一句話：和自己最近說過的重複就不送出
+    const mine = d.chat.filter((c) => c.clientId === `llm:${seat}`).slice(-4)
+    if (mine.some((c) => c.text.includes(text) || text.includes(c.text))) return
     this.lastSay.set(seat, now)
     this.pushChat({ id: crypto.randomUUID(), clientId: `llm:${seat}`, name, text, ts: now, llm: true })
   }

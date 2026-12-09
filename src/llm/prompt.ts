@@ -21,8 +21,8 @@ export interface Msg {
 }
 
 /** 提示詞版本：每次調整都加一版，實驗室可以切換比較 */
-export type PromptVersion = 1 | 2 | 3 | 4
-export const LATEST_PROMPT: PromptVersion = 4
+export type PromptVersion = 1 | 2 | 3 | 4 | 5
+export const LATEST_PROMPT: PromptVersion = 5
 
 const RULES = `你正在玩隱藏身份桌遊《風聲》，你是其中一位玩家。規則重點：
 - 身份保密。潛伏戰線（紅）：任一位成員面前集滿 3 張紅色情報，全隊獲勝。軍情局（藍）：任一位成員面前集滿 3 張藍色情報，全隊獲勝。特工：獨自完成角色卡上的機密任務。
@@ -50,7 +50,7 @@ const intelStr = (cards: Card[]) => {
 
 export function systemPrompt(persona: Persona, pv: PromptVersion): string {
   const parts = [RULES]
-  if (pv >= 3) parts.push(STRATEGY)
+  if (pv >= 3) parts.push(pv >= 5 ? `${STRATEGY}\n${STRATEGY5}` : STRATEGY)
   parts.push(`你的說話風格：${persona.name}——${persona.style}。聊天內容是公開的，可以虛張聲勢或誤導，但用繁體中文、不要洩漏你實際的身份牌。`)
   parts.push(pv >= 2 ? OUTPUT2 : OUTPUT)
   return parts.join('\n\n')
@@ -64,6 +64,10 @@ const STRATEGY = `判斷要點：
 - 蓋著的情報有風險：傳出者若可能是隊友才考慮收；文本看得到顏色，就照顏色決定。
 - 推理線索：誰願意收什麼顏色、誰把假情報直達給誰、誰救了誰。
 - 傳出情報後本回合就結束，所以想用的功能牌要先用；但功能牌留在手上當情報也有價值，沒有明確好處就不要亂用。`
+
+/** 第 5 版：看完第一場線上對局後補的兩條（模型把敵方顏色的情報用密電傳出去「測試反應」） */
+const STRATEGY5 = `- 敵方要的顏色不要用密電或文本傳出去（誰都能收，等於幫敵人）。必須傳時，優先傳我方顏色給可能的隊友，或把假情報直達給敵人。
+- 「測試反應」不是傳出情報的好理由；每傳一張都要說得出它對我方有什麼好處。`
 
 export function situation(v: GameView): string {
   const me = v.players[v.me]
@@ -135,6 +139,9 @@ export function hints(v: GameView): string[] {
     else if (a > b) out.push(`${who}收過${COLOUR_NAME[mine]}色情報：推測偏向隊友。`)
     else if (b > a) out.push(`${who}收過${COLOUR_NAME[theirs]}色情報：推測偏向敵人。`)
   }
+  if (mine && theirs && v.decision?.type === 'play') {
+    out.push(`你的手牌：${COL[mine]} ${n(v.hand, mine)} 張（我方要的）、${COL[theirs]} ${n(v.hand, theirs)} 張（敵方要的）、黑色假情報 ${n(v.hand, 'black')} 張。`)
+  }
   const t = v.trans
   if (t?.card && mine) {
     const c = t.card.colour
@@ -171,7 +178,7 @@ export function chatReplyPrompt(v: GameView, extra: { memo: string; chat: string
     situation(v),
     `【聊天室最近的發言】\n${extra.chat.map((c) => `- ${c}`).join('\n')}`,
     extra.memo ? `【你之前的筆記】${extra.memo}` : '',
-    '有玩家在聊天室說話了。用你的說話風格回一句（25 字內），可以回應、反問或轉移焦點。只輸出 JSON：{"say":"你要說的話"}',
+    '有玩家在聊天室說話了。用你的說話風格回一句（25 字內），要針對他說的內容回應、反問或把懷疑引到別人身上，可以提到桌面上看得到的事；不要重複你自己說過的話。只輸出 JSON：{"say":"你要說的話"}',
   ]
     .filter(Boolean)
     .join('\n\n')
