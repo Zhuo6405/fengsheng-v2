@@ -21,7 +21,7 @@ export interface Msg {
 }
 
 /** 提示詞版本：每次調整都加一版，實驗室可以切換比較 */
-export type PromptVersion = 1 | 2 | 3
+export type PromptVersion = 1 | 2 | 3 | 4
 export const LATEST_PROMPT: PromptVersion = 1
 
 const RULES = `你正在玩隱藏身份桌遊《風聲》，你是其中一位玩家。規則重點：
@@ -31,6 +31,14 @@ const RULES = `你正在玩隱藏身份桌遊《風聲》，你是其中一位�
 - 傳遞方式：密電＝蓋著依序傳；文本＝翻開依序傳（大家看得到顏色）；直達＝蓋著交給指定的人，他不收就退回給傳出者。
 - 情報傳到面前可以選擇收或不收；被鎖定、或情報繞一圈回到傳出者時必須收。
 - 功能牌：鎖定（指定的人必須收這回合的情報）、調虎離山（指定的人這次被跳過）、截獲（別人回合直接拿走傳遞中的情報）、退回（情報改往反方向傳）、破譯（先偷看內容再決定）、燒毀（燒掉任一人一張假情報）、識破（讓別人剛用的牌無效）、試探（看對方反應猜身份）、真偽莫辨（每人隨機拿一張情報）。`
+
+/** 第 2 版的輸出格式：編號放最前面、欄位更短。第 1 版實測時 think 常常寫不完，寫到長度上限還沒輪到 choice。 */
+const OUTPUT2 = `只輸出一個 JSON 物件，欄位順序固定，先寫 choice：
+{"choice":選項編號,"think":"理由，一句話，最多 30 字","say":"在聊天室公開說的一句話，最多 20 字","memo":"筆記：你懷疑誰、依據是什麼，最多 40 字"}
+規定：
+- think 只寫一句就停，不要重複、不要列出所有可能。
+- say 大約每兩三次決定說一句，要符合你的說話風格，可以試探、喊冤、帶風向；這次不想說就給空字串。
+- 只能根據「最近發生的事」與桌面資訊推理，不要編造沒發生過的事。`
 
 const OUTPUT = `只輸出一個 JSON 物件，不要有其他文字：
 {"think":"一句話說明理由（40 字內）","choice":選項編號,"say":"要在聊天室公開說的一句話（25 字內，沒話說就留空字串）","memo":"給之後的自己看的筆記：你懷疑誰是敵是友、依據是什麼（60 字內）"}`
@@ -42,13 +50,13 @@ const intelStr = (cards: Card[]) => {
 
 export function systemPrompt(persona: Persona, pv: PromptVersion): string {
   const parts = [RULES]
-  if (pv >= 2) parts.push(STRATEGY)
+  if (pv >= 3) parts.push(STRATEGY)
   parts.push(`你的說話風格：${persona.name}——${persona.style}。聊天內容是公開的，可以虛張聲勢或誤導，但用繁體中文、不要洩漏你實際的身份牌。`)
-  parts.push(OUTPUT)
+  parts.push(pv >= 2 ? OUTPUT2 : OUTPUT)
   return parts.join('\n\n')
 }
 
-/** 第 2 版加入的策略提示（依第 1 版實測的問題補上） */
+/** 第 3 版加入的判斷要點 */
 const STRATEGY = `判斷要點：
 - 先看「你的目標」，每一步都問：這個選項讓我方更接近 3 張同色情報嗎？會不會把我方顏色送給敵人？
 - 假情報是武器：傳給你懷疑的敵人，不要傳給可能的隊友，更不要自己收。
@@ -104,7 +112,7 @@ export function situation(v: GameView): string {
   return lines.join('\n')
 }
 
-/** 第 3 版加入：由程式先把桌面整理成幾句重點（都是從公開資訊算出來的，推測的部分會標明） */
+/** 第 4 版加入：由程式先把桌面整理成幾句重點（都是從公開資訊算出來的，推測的部分會標明） */
 export function hints(v: GameView): string[] {
   const me = v.players[v.me]
   const n = (cards: Card[], col: Card['colour']) => cards.filter((c) => c.colour === col).length
@@ -147,7 +155,7 @@ export function userPrompt(v: GameView, options: Option[], extra: { memo: string
   const d = v.decision!
   const key = d.type === 'priority' ? d.ctx : d.type
   const parts = [situation(v)]
-  if ((extra.pv ?? LATEST_PROMPT) >= 3) {
+  if ((extra.pv ?? LATEST_PROMPT) >= 4) {
     const h = hints(v)
     if (h.length) parts.push(`【局勢整理】\n${h.map((x) => `- ${x}`).join('\n')}`)
   }

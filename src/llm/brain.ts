@@ -138,7 +138,7 @@ export class LlmBrain {
     let convo = messages
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        const raw = await withTimeout(this.chat(convo, { maxTokens: 220 }), this.cfg.timeoutMs)
+        const raw = await withTimeout(this.chat(convo, { maxTokens: this.cfg.promptVersion >= 2 ? 160 : 220 }), this.cfg.timeoutMs)
         trace.raw.push(rawText(raw))
         const r = parseReply(raw, options.length)
         if (r.ok) {
@@ -171,7 +171,7 @@ export class LlmBrain {
       const raw = await withTimeout(
         this.chat(
           [
-            { role: 'system', content: systemPrompt(this.cfg.persona, this.cfg.promptVersion).split('只輸出一個 JSON')[0] },
+            { role: 'system', content: systemPrompt(this.cfg.persona, this.cfg.promptVersion).split('只輸出一個 JSON')[0] + '只能根據桌面資訊與最近發生的事說話，不要編造。' },
             { role: 'user', content: chatReplyPrompt(v, { memo: this.memo, chat: recentChat }) },
           ],
           { maxTokens: 80 },

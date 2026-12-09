@@ -170,8 +170,9 @@ export function Lab() {
           提示詞版本
           <select value={pv} onChange={(e) => setPv(Number(e.target.value) as PromptVersion)}>
             <option value={1}>v1 只有規則</option>
-            <option value={2}>v2 加判斷要點</option>
-            <option value={3}>v3 加局勢整理</option>
+            <option value={2}>v2 編號先寫、限制長度</option>
+            <option value={3}>v3 加判斷要點</option>
+            <option value={4}>v4 加局勢整理</option>
           </select>
         </label>
         <label>

@@ -25,7 +25,7 @@ describe('選項清單', () => {
             checked++
           }
           // 提示詞要能組出來，而且不會把別人的手牌寫進去
-          const text = userPrompt(v, opts, { memo: '', chat: [], pv: 3 })
+          const text = userPrompt(v, opts, { memo: '', chat: [], pv: 4 })
           expect(text).toContain('【現在要你決定】')
           expect(hints(v)).toBeInstanceOf(Array)
         }
@@ -66,6 +66,8 @@ describe('解析模型回覆', () => {
     expect(extractJson({ choice: 1 })).toEqual({ choice: 1 })
     expect(extractJson('choice: 4，因為…')).toEqual({ choice: 4 })
     expect(extractJson('我不知道')).toBeNull()
+    // 被長度上限截斷的 JSON：編號寫在前面就還救得回來
+    expect(extractJson('{"choice":5,"think":"先鎖定白小年，觀察反應，觀察反應，觀察')).toEqual({ choice: 5 })
   })
 
   it('編號超出範圍或不是整數就拒絕', () => {
@@ -126,8 +128,10 @@ describe('LlmBrain', () => {
   })
 
   it('系統提示詞：v1 沒有判斷要點，v2 以後才有', () => {
-    expect(systemPrompt(persona, 1)).not.toContain('判斷要點')
-    expect(systemPrompt(persona, 2)).toContain('判斷要點')
+    expect(systemPrompt(persona, 1)).toContain('"think":"一句話說明理由')
+    expect(systemPrompt(persona, 2)).toContain('先寫 choice')
+    expect(systemPrompt(persona, 2)).not.toContain('判斷要點')
+    expect(systemPrompt(persona, 3)).toContain('判斷要點')
   })
 })
 

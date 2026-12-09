@@ -1,0 +1,51 @@
+name: Capture live test (screenshots and video)
+
+# 手動執行：對線上網站做實測，把截圖、錄影與結果存成 artifact
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: lab（實驗室）或 game（真的開一局）
+        default: lab
+      pv:
+        description: 提示詞版本（lab）
+        default: '2'
+      seed:
+        default: '11'
+      maxcalls:
+        description: 每局最多呼叫模型幾次（lab）
+        default: '10'
+      games:
+        default: '1'
+      llm:
+        description: LLM 玩家人數（game）
+        default: '2'
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm i --no-save playwright
+      - run: npx playwright install --with-deps chromium
+      - name: Install CJK fonts
+        run: sudo apt-get install -y fonts-noto-cjk
+      - run: npx tsx scripts/capture.ts
+        env:
+          MODE: ${{ inputs.mode }}
+          PV: ${{ inputs.pv }}
+          SEED: ${{ inputs.seed }}
+          MAXCALLS: ${{ inputs.maxcalls }}
+          GAMES: ${{ inputs.games }}
+          LLM: ${{ inputs.llm }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: capture-${{ inputs.mode }}-v${{ inputs.pv }}-seed${{ inputs.seed }}-${{ github.run_id }}
+          path: capture-out
