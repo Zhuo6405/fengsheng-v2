@@ -13,6 +13,6 @@
     "verbatimModuleSyntax": true,
     "noUnusedLocals": true
   },
-  "include": ["src/server", "src/shared", "src/engine", "src/ai"],
+  "include": ["src/server", "src/shared", "src/engine", "src/ai", "src/llm"],
   "exclude": ["src/**/*.test.ts"]
 }

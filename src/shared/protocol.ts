@@ -8,6 +8,8 @@ export interface RoomSettings {
   count: number
   setupIdx: number
   alliance: boolean
+  /** 電腦補位之中，有幾位交給語言模型（LLM）決定 */
+  llm: number
 }
 
 export interface Member {
@@ -24,6 +26,8 @@ export interface RoomInfo {
   members: Member[]
   settings: RoomSettings
   started: boolean
+  /** 伺服器有沒有接上語言模型，以及用的是哪一個 */
+  llmModel: string | null
 }
 
 export interface ChatMsg {
@@ -33,6 +37,22 @@ export interface ChatMsg {
   text: string
   ts: number
   system?: boolean
+  /** LLM 玩家說的話 */
+  llm?: boolean
+}
+
+/** LLM 玩家的一次決定（對局結束後公開，讓人看它當時怎麼想） */
+export interface LlmNote {
+  seat: number
+  turn: number
+  kind: string
+  nOptions: number
+  chosen: string
+  think: string
+  say: string
+  ms: number
+  outcome: 'ok' | 'retry' | 'fallback'
+  error?: string
 }
 
 export interface GamePacket {
@@ -43,6 +63,12 @@ export interface GamePacket {
   aiControlled: number[]
   /** 每局的 id（對局紀錄用） */
   gameId: string
+  /** 由 LLM 決定的座位 */
+  llmSeats: number[]
+  /** 正在等 LLM 回覆的座位 */
+  thinking: number | null
+  /** 對局結束後才會附上：LLM 每一步的想法 */
+  llmNotes?: LlmNote[]
 }
 
 export type ToServer =

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { GameConfig } from '../engine/types'
 import { RoomSession } from './net/session'
 import { LocalGame } from './ui/Game'
+import { Lab } from './ui/Lab'
 import { Lobby } from './ui/Lobby'
 import { OnlineScreen } from './ui/Online'
 
@@ -17,6 +18,7 @@ function clearRoomParam() {
 
 export default function App() {
   const [mode, setMode] = useState<Mode>({ k: 'lobby' })
+  if (new URLSearchParams(location.search).has('lab')) return <Lab />
   const back = () => {
     clearRoomParam()
     setMode({ k: 'lobby' })

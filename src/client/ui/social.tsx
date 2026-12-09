@@ -21,8 +21,13 @@ export function ChatPanel({ chat, me, say }: { chat: ChatMsg[]; me: string; say:
       <ol className="chat-list" ref={ref} aria-label="聊天" aria-live="polite">
         {chat.length === 0 && <li className="chat-empty">還沒有人說話。打聲招呼吧。</li>}
         {chat.map((m) => (
-          <li key={m.id} className={m.system ? 'is-system' : m.clientId === me ? 'is-me' : ''}>
-            {!m.system && <b>{m.name}</b>}
+          <li key={m.id} className={m.system ? 'is-system' : m.clientId === me ? 'is-me' : m.llm ? 'is-llm' : ''}>
+            {!m.system && (
+              <b>
+                {m.name}
+                {m.llm && <span className="tag tag-llm">LLM</span>}
+              </b>
+            )}
             <span>{m.text}</span>
           </li>
         ))}

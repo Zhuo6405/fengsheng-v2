@@ -3,6 +3,7 @@ import { useGameSounds, useSoundOn } from './useGameSounds'
 import { CHAR_BY_ID, COLOUR_NAME, FACTION_NAME, KIND_DESC, KIND_NAME, METHOD_NAME } from '../../engine/data'
 import type { Action, AskView, Card, GameConfig, LegalPlay } from '../../engine/types'
 import type { GameView } from '../../engine/view'
+import type { LlmNote } from '../../shared/protocol'
 import { CardFace, FactionBadge, IntelChip, SEAL } from './components'
 import { useLocalController, useSecondsLeft, type GameController, type Social } from './controller'
 import { DocsButtons } from './Docs'
@@ -242,7 +243,7 @@ function Table({
       <div className="layout">
         <section className="stage" aria-label="牌桌（可拖曳旋轉視角）">
           <Suspense fallback={<div className="stage-loading">牌桌佈置中…</div>}>
-            <TableScene v={v} waitingOn={ctl.waitingOn} aiControlled={ctl.aiControlled} mode={viewMode} selected={sel} />
+            <TableScene v={v} waitingOn={ctl.waitingOn} aiControlled={ctl.aiControlled} llmSeats={ctl.llmSeats} thinking={ctl.thinking} mode={viewMode} selected={sel} />
           </Suspense>
           <div className="stage-hud">
             <Centre v={v} />
@@ -341,7 +342,7 @@ function Table({
           {ctl.error}
         </div>
       )}
-      {v.result && <Result v={v} actions={resultActions} />}
+      {v.result && <Result v={v} actions={resultActions} notes={ctl.llmNotes} llmSeats={ctl.llmSeats} />}
     </div>
   )
 }
@@ -667,7 +668,53 @@ function Log({ v }: { v: GameView }) {
   )
 }
 
-function Result({ v, actions }: { v: GameView; actions: ReactNode }) {
+const KIND_LABEL: Record<string, string> = { play: '出牌', accept: '收不收', hopA: '傳遞中', hopB: '到面前', resp: '回應' }
+
+/** 對局結束後公開 LLM 每一步的想法：選了什麼、理由、有沒有改由規則式 AI 接手 */
+function LlmNotes({ v, notes }: { v: GameView; notes: LlmNote[] }) {
+  const ok = notes.filter((n) => n.outcome !== 'fallback').length
+  const avg = notes.length ? Math.round(notes.reduce((a, n) => a + n.ms, 0) / notes.length / 100) / 10 : 0
+  return (
+    <details className="llm-notes">
+      <summary>
+        LLM 玩家的想法紀錄（{notes.length} 次決定，{ok} 次採用模型的選擇，平均 {avg} 秒）
+      </summary>
+      <ol>
+        {notes.map((n, i) => (
+          <li key={i} className={n.outcome === 'fallback' ? 'is-fallback' : ''}>
+            <span className="ln-head">
+              第 {n.turn} 回合．{v.players[n.seat]?.name}．{KIND_LABEL[n.kind] ?? n.kind}（{n.nOptions} 個選項）
+            </span>
+            {n.outcome === 'fallback' ? (
+              <span className="ln-body">模型沒有給出可用的答案（{n.error ?? '未知原因'}），改由規則式 AI 決定。</span>
+            ) : (
+              <>
+                <span className="ln-body">
+                  <b>選擇</b>
+                  {n.chosen}
+                  {n.outcome === 'retry' && '（重問一次後）'}
+                </span>
+                {n.think && (
+                  <span className="ln-body">
+                    <b>理由</b>
+                    {n.think}
+                  </span>
+                )}
+                {n.say && (
+                  <span className="ln-body">
+                    <b>發言</b>「{n.say}」
+                  </span>
+                )}
+              </>
+            )}
+          </li>
+        ))}
+      </ol>
+    </details>
+  )
+}
+
+function Result({ v, actions, notes, llmSeats }: { v: GameView; actions: ReactNode; notes?: LlmNote[]; llmSeats?: number[] }) {
   const r = v.result!
   const won = r.winners.includes(v.me)
   return (
@@ -679,7 +726,10 @@ function Result({ v, actions }: { v: GameView; actions: ReactNode }) {
           <tbody>
             {v.players.map((p) => (
               <tr key={p.seat} className={r.winners.includes(p.seat) ? 'is-win' : ''}>
-                <td>{p.name}</td>
+                <td>
+                  {p.name}
+                  {llmSeats?.includes(p.seat) && <span className="tag tag-llm">LLM</span>}
+                </td>
                 <td>{p.faction ? FACTION_NAME[p.faction] : ''}</td>
                 <td>{p.character ? CHAR_BY_ID[p.character].name : ''}</td>
                 <td>{r.winners.includes(p.seat) ? '勝利' : p.status === 'alive' ? '' : p.status === 'dead' ? '死亡' : '出局'}</td>
@@ -687,6 +737,7 @@ function Result({ v, actions }: { v: GameView; actions: ReactNode }) {
             ))}
           </tbody>
         </table>
+        {notes && notes.length > 0 && <LlmNotes v={v} notes={notes} />}
         <div className="result-actions">{actions}</div>
       </div>
     </div>

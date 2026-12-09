@@ -31,6 +31,8 @@ export interface SceneProps {
   v: GameView
   waitingOn: number[]
   aiControlled: number[]
+  llmSeats?: number[]
+  thinking?: number | null
   mode: ViewMode
   /** 第一人稱時，手上被選取的牌（會抬高） */
   selected?: number | null
@@ -70,7 +72,7 @@ function watchContext(canvas: HTMLCanvasElement, rebuild: () => void) {
   document.addEventListener('visibilitychange', onVisible)
 }
 
-export function TableScene({ v, waitingOn, aiControlled, mode, selected }: SceneProps) {
+export function TableScene({ v, waitingOn, aiControlled, llmSeats = [], thinking = null, mode, selected }: SceneProps) {
   const [fontsReady, setFontsReady] = useState(0)
   // 手機瀏覽器在記憶體吃緊時會收回 WebGL，收回後重新建立牌桌，不會留下一片空白
   const [revive, setRevive] = useState(0)
@@ -104,6 +106,8 @@ export function TableScene({ v, waitingOn, aiControlled, mode, selected }: Scene
               theta={seatAngle(p.seat, v.me, v.players.length)}
               acting={waitingOn.includes(p.seat)}
               aiControlled={aiControlled.includes(p.seat)}
+              llm={llmSeats.includes(p.seat)}
+              thinking={thinking === p.seat}
               reduced={reduced}
               mode={mode}
             />
@@ -496,9 +500,13 @@ function Seat({
   theta,
   acting,
   aiControlled,
+  llm,
+  thinking,
   reduced,
   mode,
 }: {
+  llm: boolean
+  thinking: boolean
   p: PublicPlayer
   v: GameView
   theta: number
@@ -524,7 +532,9 @@ function Seat({
   if (v.active === p.seat && p.status === 'alive') marks.push({ text: '回合中', cls: 'm-turn' })
   if (v.locks.includes(p.seat)) marks.push({ text: '鎖定', cls: 'm-lock' })
   if (v.diverts.includes(p.seat)) marks.push({ text: '調虎離山', cls: 'm-divert' })
-  if (acting) marks.push({ text: '行動中', cls: 'm-wait' })
+  if (llm) marks.push({ text: 'LLM', cls: 'm-llm' })
+  if (thinking) marks.push({ text: '思考中…', cls: 'm-think' })
+  else if (acting) marks.push({ text: '行動中', cls: 'm-wait' })
   if (aiControlled && p.status === 'alive') marks.push({ text: '斷線．AI 代打', cls: 'm-ai' })
   const winner = !!v.result?.winners.includes(p.seat)
   return (

@@ -13,6 +13,12 @@
   "durable_objects": {
     "bindings": [{ "name": "ROOMS", "class_name": "Room" }]
   },
+  // LLM 玩家：Workers AI（每日有免費額度）。LLM_MODEL 可換成其他文字模型。
+  "ai": { "binding": "AI" },
+  "vars": {
+    "LLM_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    "LAB_KEY": "fengsheng-lab"
+  },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
   "observability": { "enabled": true }
 }

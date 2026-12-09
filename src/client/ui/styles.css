@@ -2316,3 +2316,189 @@ html.doc-open body {
 .doc td {
   overflow-wrap: normal;
 }
+
+/* ───────── LLM 玩家 ───────── */
+
+.tag-llm,
+.m-llm {
+  color: #8fc7c0;
+  border-color: currentColor;
+}
+
+.tag-llm {
+  margin-left: 6px;
+}
+
+.m-think {
+  color: #8fc7c0;
+  animation: llm-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes llm-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .m-think {
+    animation: none;
+  }
+}
+
+.chat-list li.is-llm b {
+  color: #8fc7c0;
+}
+
+.result .tag-llm {
+  color: #1f6f68;
+}
+
+.result:has(.llm-notes) {
+  width: min(640px, 100%);
+  max-height: 92vh;
+  overflow-y: auto;
+}
+
+.llm-notes {
+  margin: 0 0 16px;
+  font-size: 14px;
+}
+
+.llm-notes summary {
+  cursor: pointer;
+  font-weight: 700;
+  padding: 6px 0;
+}
+
+.llm-notes ol {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  max-height: 46vh;
+  overflow-y: auto;
+  border-top: 1px solid var(--paper-2);
+}
+
+.llm-notes li {
+  display: grid;
+  gap: 2px;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--paper-2);
+}
+
+.llm-notes li.is-fallback {
+  color: var(--ink-soft);
+}
+
+.ln-head {
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.ln-body b {
+  display: inline-block;
+  min-width: 2.6em;
+  margin-right: 6px;
+  color: #1f6f68;
+}
+
+.lab {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 24px 16px 80px;
+  font-family: var(--sans);
+}
+
+.lab h1 {
+  font-family: var(--serif);
+  margin: 0 0 4px;
+}
+
+.lab a {
+  color: var(--brass);
+}
+
+.lab-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  align-items: end;
+  margin: 16px 0;
+}
+
+.lab-form label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--text-soft);
+}
+
+.lab-form input,
+.lab-form select {
+  width: 120px;
+  padding: 6px 8px;
+  background: var(--desk-2);
+  color: var(--text);
+  border: 1px solid var(--desk-line);
+  border-radius: 4px;
+  font: inherit;
+}
+
+.lab-form label.wide input {
+  width: 300px;
+}
+
+.lab-table {
+  border-collapse: collapse;
+  font-size: 14px;
+  margin: 8px 0;
+}
+
+.lab-table th,
+.lab-table td {
+  border: 1px solid var(--desk-line);
+  padding: 4px 10px;
+  text-align: center;
+}
+
+.lab-steps {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.lab-steps li {
+  background: var(--desk-2);
+  border: 1px solid var(--desk-line);
+  border-radius: 6px;
+  padding: 12px 14px;
+}
+
+.lab-steps li.is-fallback {
+  border-color: var(--cinnabar);
+}
+
+.lab-steps h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+  color: var(--brass);
+}
+
+.lab-steps p {
+  margin: 0 0 6px;
+  line-height: 1.7;
+}
+
+.lab-steps pre {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 12.5px;
+  line-height: 1.6;
+  background: var(--desk);
+  padding: 10px;
+  border-radius: 4px;
+  max-height: 420px;
+  overflow: auto;
+}

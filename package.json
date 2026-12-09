@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "dev:server": "wrangler dev --port 8787",
+    "dev:server": "wrangler dev --port 8787 -c wrangler.local.jsonc",
     "build": "tsc -b && vite build",
     "deploy": "npm run build && wrangler deploy",
     "test": "vitest run",

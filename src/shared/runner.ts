@@ -1,13 +1,21 @@
 import { decide } from '../ai/ai'
 import { applyAction, getDecisions, RuleError, startGame } from '../engine/engine'
 import type { Action, Decision, GameConfig, GameState } from '../engine/types'
-import { viewFor } from '../engine/view'
+import { viewFor, type GameView } from '../engine/view'
+
+/** 非同步的決策來源（LLM 玩家）。回傳 null 代表這次交給規則式 AI。 */
+export interface Brain {
+  wants(seat: number, view: GameView): boolean
+  decide(seat: number, view: GameView): Promise<Action | null>
+}
 
 export interface RunnerOpts {
   /** AI 每一步之間的延遲（毫秒），讓人看得清楚 */
   aiDelay: number
   /** 真人每種決定的時間限制；null 代表不限時（單機） */
   timeouts: Partial<Record<Decision['type'], number>> | null
+  /** 選填：LLM 玩家。只有伺服器上的連線房間會提供。 */
+  brain?: Brain
 }
 
 export const ONLINE_TIMEOUTS: RunnerOpts['timeouts'] = {
@@ -30,6 +38,11 @@ export class GameRunner {
   private humanTimer: ReturnType<typeof setTimeout> | undefined
   private subs = new Set<() => void>()
   private disposed = false
+  /** 正在等 LLM 回覆的座位（給畫面顯示「思考中」） */
+  thinking: number | null = null
+  /** 每次狀態改變就加一，用來丟掉過期的 LLM 回覆 */
+  private epoch = 0
+  private thinkingEpoch = -1
 
   private opts: RunnerOpts
 
@@ -72,6 +85,7 @@ export class GameRunner {
       if (e instanceof RuleError) return e.message
       throw e
     }
+    this.epoch++
     this.schedule()
     this.emit()
     return null
@@ -92,6 +106,7 @@ export class GameRunner {
     stopTimer(this.aiTimer)
     stopTimer(this.humanTimer)
     this.deadline = null
+    if (this.thinking != null && this.thinkingEpoch !== this.epoch) this.thinking = null
     if (this.disposed || this.state.result) return
     const decs = getDecisions(this.state)
 
@@ -117,12 +132,35 @@ export class GameRunner {
 
     const d = decs[0]
     if (!d || this.human.has(d.player)) return
+    const brain = this.opts.brain
+    if (brain && d.type !== 'choose_character') {
+      const view = viewFor(this.state, d.player)
+      if (brain.wants(d.player, view)) return this.askBrain(brain, d.player, view)
+    }
     const delay = d.type === 'priority' ? this.opts.aiDelay * 0.8 : this.opts.aiDelay
     this.aiTimer = setTimeout(() => {
       this.applyFor(d.player, (s) => decide(viewFor(s, d.player)))
       this.schedule()
       this.emit()
     }, delay)
+  }
+
+  /** 問 LLM；回覆不合法、逾時或牌局已經往前走了，就改用規則式 AI */
+  private askBrain(brain: Brain, seat: number, view: GameView) {
+    if (this.thinking === seat && this.thinkingEpoch === this.epoch) return // 已經在問了
+    const epoch = this.epoch
+    this.thinking = seat
+    this.thinkingEpoch = epoch
+    const done = (a: Action | null) => {
+      if (this.disposed || this.epoch !== epoch || this.thinkingEpoch !== epoch) return
+      this.thinking = null
+      if (this.human.has(seat)) return // 真人回來接手了
+      this.applyFor(seat, (s) => a ?? decide(viewFor(s, seat)), true)
+      this.schedule()
+      this.emit()
+    }
+    brain.decide(seat, view).then(done, () => done(null))
+    this.emit()
   }
 
   /** 真人逾時：回應時機直接略過，其他交給 AI 判斷 */
@@ -134,11 +172,16 @@ export class GameRunner {
     this.emit()
   }
 
-  private applyFor(seat: number, pick: (s: GameState) => Action) {
+  private applyFor(seat: number, pick: (s: GameState) => Action, retryWithRules = false): void {
     if (!getDecisions(this.state).some((x) => x.player === seat)) return
+    this.epoch++
     try {
       this.state = applyAction(this.state, seat, pick(this.state))
     } catch (e) {
+      if (retryWithRules) {
+        this.applyFor(seat, (s) => decide(viewFor(s, seat)))
+        return
+      }
       // AI 理論上不會出錯；萬一出錯就略過，避免整局卡住
       console.error('AI 動作失敗', e)
       try {

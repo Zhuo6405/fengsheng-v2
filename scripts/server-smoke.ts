@@ -87,13 +87,19 @@ console.log('聊天 OK')
 // 非房主不能改設定
 b.send({ t: 'settings', patch: { count: 9 } })
 await wait(200)
-a.send({ t: 'settings', patch: { count: 4 } })
+a.send({ t: 'settings', patch: { count: 4, llm: 3 } })
 await until(() => a.room?.settings.count === 4, 5000, '改人數')
-console.log('人數', a.room!.settings.count)
+console.log('人數', a.room!.settings.count, '｜LLM 玩家（最多等於電腦補位數）', a.room!.settings.llm, '｜模型', a.room!.llmModel)
 
 a.send({ t: 'start' })
 await until(() => !!a.game && !!b.game, 5000, '開始遊戲')
-console.log('遊戲開始；a 座位', a.game!.view.me, 'b 座位', b.game!.view.me)
+console.log('遊戲開始；a 座位', a.game!.view.me, 'b 座位', b.game!.view.me, '｜LLM 座位', a.game!.llmSeats)
+let leaked = false
+let sawThinking = false
+const watch = setInterval(() => {
+  if (a.game && !a.game.view.result && a.game.llmNotes) leaked = true
+  if (a.game?.thinking != null) sawThinking = true
+}, 20)
 
 // 對局中 b 斷線再重連
 await until(() => (a.game?.view.turnNo ?? 0) >= 3, 120000, '打到第 3 回合')
@@ -103,9 +109,24 @@ const b2 = new Bot('小明', 'client-b')
 await b2.connect(code)
 await until(() => !!b2.game, 5000, '重連拿回遊戲')
 console.log('b 重連後座位', b2.game!.view.me, '手牌', b2.game!.view.hand.length)
+if (a.room!.llmModel) {
+  a.send({ t: 'chat', text: '誰是臥底？' })
+  const before = a.chat.filter((c) => c.llm).length
+  await until(() => a.chat.filter((c) => c.llm).length > before, 15000, 'LLM 玩家回應聊天')
+  console.log('LLM 回應聊天：', a.chat.filter((c) => c.llm).slice(-1)[0].text)
+}
 
 await until(() => !!a.game?.view.result, 300000, '遊戲結束')
 console.log('結果：', a.game!.view.result!.reason, '｜回合', a.game!.view.turnNo, '｜a 出手', a.acted, 'b 出手', b.acted + b2.acted)
+
+clearInterval(watch)
+if (a.room!.llmModel) {
+  const notes = a.game!.llmNotes ?? []
+  const count = (o: string) => notes.filter((n) => n.outcome === o).length
+  console.log(`LLM 想法紀錄 ${notes.length} 筆：一次合法 ${count('ok')}、重問後合法 ${count('retry')}、改用規則 ${count('fallback')}｜對局中沒有外流：${!leaked}｜看過「思考中」：${sawThinking}`)
+  console.log('LLM 發言數', a.chat.filter((c) => c.llm).length)
+  if (!notes.length || leaked) throw new Error('LLM 玩家沒有運作或想法外流')
+}
 
 // 看不到別人的手牌與身份
 const others = a.game!.view.players.filter((p) => p.seat !== a.game!.view.me)

@@ -9,7 +9,18 @@
 
 - 前端：React + Three.js（@react-three/fiber），`src/client/`
 - 伺服器：Cloudflare Worker + Durable Objects（每個邀請碼一個房間），`src/server/worker.ts`
-- 規則引擎與 AI（前後端共用）：`src/engine/`、`src/ai/`、`src/shared/`
+- 規則引擎與 AI（前後端共用）：`src/engine/`、`src/ai/`、`src/llm/`、`src/shared/`
+
+## LLM 玩家
+
+電腦補位可以交給語言模型（Workers AI）推理、出牌、在聊天室說話，程式在 `src/llm/`：
+
+- `options.ts`：把合法動作列成編號選項，決定哪些時機要問模型
+- `prompt.ts`：規則摘要、說話風格、桌面狀況、提示詞版本（v1–v3）
+- `brain.ts`：呼叫模型、檢查 JSON、重問一次、失敗時交回規則式 AI
+
+模型在 `wrangler.jsonc` 的 `LLM_MODEL` 設定。網址加 `?lab` 是實驗室頁面，可以逐步看提示詞與模型回覆。
+本機開發（`npm run dev:server`）用 `wrangler.local.jsonc`，不連 Workers AI，改用隨機出牌的假模型測試流程。
 
 ## 開發
 

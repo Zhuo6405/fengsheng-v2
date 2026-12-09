@@ -50,6 +50,9 @@ export function OnlineScreen({ session, onExit }: { session: RoomSession; onExit
       waitingOn: g.waitingOn,
       deadline: g.deadline,
       aiControlled: g.aiControlled,
+      llmSeats: g.llmSeats ?? [],
+      thinking: g.thinking ?? null,
+      llmNotes: g.llmNotes,
     }
     return (
       <>
@@ -101,6 +104,7 @@ function RoomView({ session, voice, onLeave }: { session: RoomSession; voice: Vo
   const setup = setups[Math.min(s.setupIdx, setups.length - 1)]
   const humans = room.members.length
   const ai = Math.max(0, s.count - humans)
+  const llm = room.llmModel ? Math.min(s.llm ?? 0, ai) : 0
   const owner = room.members.find((m) => m.clientId === room.ownerId)
   const copy = async () => {
     try {
@@ -155,6 +159,7 @@ function RoomView({ session, voice, onLeave }: { session: RoomSession; voice: Vo
             {Array.from({ length: ai }, (_, i) => (
               <li key={`ai${i}`} className="is-ai">
                 <span className="m-name">電腦補位</span>
+                {i < llm && <span className="tag tag-llm">LLM 玩家</span>}
               </li>
             ))}
           </ul>
@@ -192,6 +197,21 @@ function RoomView({ session, voice, onLeave }: { session: RoomSession; voice: Vo
                   ))}
                 </div>
               </div>
+              {room.llmModel && (
+                <div className="field">
+                  <span>
+                    LLM 玩家（電腦補位之中，幾位交給語言模型推理、出牌、聊天）
+                    <small className="muted"> 模型：{room.llmModel.replace(/^@cf\//, '')}</small>
+                  </span>
+                  <div className="segmented" role="radiogroup" aria-label="LLM 玩家人數">
+                    {[0, 1, 2, 3].map((n) => (
+                      <button key={n} type="button" role="radio" aria-checked={n === llm} className={n === llm ? 'on' : ''} disabled={n > ai} onClick={() => session.updateSettings({ llm: n })}>
+                        {n}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               <label className={`check ${setup[2] < 2 ? 'is-disabled' : ''}`}>
                 <input type="checkbox" checked={s.alliance} disabled={setup[2] < 2} onChange={(e) => session.updateSettings({ alliance: e.target.checked })} />
                 <span>
@@ -207,6 +227,7 @@ function RoomView({ session, voice, onLeave }: { session: RoomSession; voice: Vo
             <p className="room-readonly">
               {s.count} 人局．潛伏 {setup[0]}、軍情 {setup[1]}、特工 {setup[2]}
               {s.alliance ? '．特工同盟' : ''}
+              {llm > 0 ? `．LLM 玩家 ${llm} 位` : ''}
               <br />
               <span className="muted">等房主{owner ? `（${owner.name}）` : ''}開始遊戲…</span>
             </p>

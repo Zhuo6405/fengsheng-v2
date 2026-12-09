@@ -2,19 +2,22 @@ import { DurableObject } from 'cloudflare:workers'
 import { FACTION_SETUPS } from '../engine/data'
 import type { Action, GameConfig, GameState } from '../engine/types'
 import { viewFor } from '../engine/view'
+import { LlmBrain } from '../llm/brain'
+import { PERSONAS, type Msg } from '../llm/prompt'
 import {
   isCode,
   makeCode,
   normaliseCode,
   type ChatMsg,
   type GamePacket,
+  type LlmNote,
   type Member,
   type RoomInfo,
   type RoomSettings,
   type ToClient,
   type ToServer,
 } from '../shared/protocol'
-import { GameRunner, ONLINE_TIMEOUTS } from '../shared/runner'
+import { GameRunner, ONLINE_TIMEOUTS, type Brain } from '../shared/runner'
 
 // ───────────────────────── 入口：靜態網頁、開房、WebSocket ─────────────────────────
 
@@ -24,6 +27,89 @@ interface Env {
   /** 選填：Cloudflare TURN 金鑰，讓語音在擋 P2P 的網路也能通 */
   TURN_KEY_ID?: string
   TURN_KEY_API_TOKEN?: string
+  /** Workers AI（wrangler.jsonc 的 ai binding） */
+  AI?: { run(model: string, input: Record<string, unknown>): Promise<unknown> }
+  /** LLM 玩家用的模型；沒設定就用 DEFAULT_MODEL */
+  LLM_MODEL?: string
+  /** 選填：改用 Groq（OpenAI 相容 API） */
+  GROQ_API_KEY?: string
+  GROQ_MODEL?: string
+  /** 實驗室頁面呼叫 /api/llm 要帶的通行碼，避免額度被亂用 */
+  LAB_KEY?: string
+}
+
+const DEFAULT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast'
+
+/** 本機開發用的假模型（wrangler.local.jsonc 把 LLM_MODEL 設成 fake）：隨機選一個合法選項，偶爾故意答錯 */
+function fakeLlm(messages: Msg[]): string {
+  const last = messages[messages.length - 1].content
+  const n = (messages[1]?.content.match(/\n\d+\. /g) ?? []).length
+  if (!n) return JSON.stringify({ say: '（本機假模型）我只是路過的。' })
+  if (!last.includes('不能用') && Math.random() < 0.15) return '讓我想一下……'
+  const choice = 1 + Math.floor(Math.random() * n)
+  return JSON.stringify({ choice, think: '本機假模型隨機選的', say: Math.random() < 0.4 ? `（假模型）我選第 ${choice} 個` : '', memo: '' })
+}
+
+function llmModel(env: Env, override?: string): string | null {
+  if (env.LLM_MODEL === 'fake') return 'fake（本機假模型）'
+  if (env.GROQ_API_KEY) return `groq:${env.GROQ_MODEL ?? 'openai/gpt-oss-120b'}`
+  if (env.AI) return override || env.LLM_MODEL || DEFAULT_MODEL
+  return null
+}
+
+/** 不同模型回傳的格式不一樣，統一取出文字（或已解析好的物件） */
+function pickText(r: unknown): unknown {
+  const o = r as { response?: unknown; choices?: { message?: { content?: unknown } }[]; result?: { response?: unknown } }
+  return o?.response ?? o?.choices?.[0]?.message?.content ?? o?.result?.response ?? r
+}
+
+/** 呼叫語言模型。先要求 JSON 格式；模型不支援或達不到時，改成一般文字再試一次。 */
+async function runLlm(env: Env, messages: Msg[], maxTokens: number, override?: string): Promise<unknown> {
+  if (env.LLM_MODEL === 'fake') {
+    await new Promise((r) => setTimeout(r, 300))
+    return fakeLlm(messages)
+  }
+  if (env.GROQ_API_KEY) {
+    const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${env.GROQ_API_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: env.GROQ_MODEL ?? 'openai/gpt-oss-120b', messages, max_tokens: maxTokens + 400, temperature: 0.7, response_format: { type: 'json_object' } }),
+    })
+    if (!r.ok) throw new Error(`Groq ${r.status}: ${(await r.text()).slice(0, 200)}`)
+    return pickText(await r.json())
+  }
+  if (!env.AI) throw new Error('伺服器沒有接上語言模型')
+  const model = override || env.LLM_MODEL || DEFAULT_MODEL
+  const input = { messages, max_tokens: maxTokens, temperature: 0.7 }
+  try {
+    return pickText(await env.AI.run(model, { ...input, response_format: { type: 'json_object' } }))
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    if (!/json|response_format|schema/i.test(msg)) throw e
+    return pickText(await env.AI.run(model, input))
+  }
+}
+
+/** 實驗室頁面用：把提示詞轉給模型，回傳原始回覆與花費時間 */
+async function labLlm(req: Request, env: Env): Promise<Response> {
+  if (req.method !== 'POST') return new Response('POST only', { status: 405 })
+  let body: { key?: string; messages?: Msg[]; maxTokens?: number; model?: string }
+  try {
+    body = await req.json()
+  } catch {
+    return Response.json({ error: 'bad json' }, { status: 400 })
+  }
+  if (!env.LAB_KEY || body.key !== env.LAB_KEY) return Response.json({ error: '通行碼錯誤' }, { status: 403 })
+  const messages = (body.messages ?? []).slice(0, 6).map((m) => ({ role: m.role, content: String(m.content).slice(0, 8000) }))
+  if (!messages.length) return Response.json({ error: 'no messages' }, { status: 400 })
+  const override = typeof body.model === 'string' && /^@(cf|hf)\/[\w./-]+$/.test(body.model) ? body.model : undefined
+  const t0 = Date.now()
+  try {
+    const out = await runLlm(env, messages, Math.min(Number(body.maxTokens) || 220, 400), override)
+    return Response.json({ out, ms: Date.now() - t0, model: llmModel(env, override) })
+  } catch (e) {
+    return Response.json({ error: e instanceof Error ? e.message : String(e), ms: Date.now() - t0, model: llmModel(env, override) }, { status: 502 })
+  }
 }
 
 export default {
@@ -31,6 +117,8 @@ export default {
     const url = new URL(req.url)
     if (url.pathname === '/api/new') return Response.json({ code: makeCode() })
     if (url.pathname === '/api/ice') return iceServers(env)
+    if (url.pathname === '/api/llm') return labLlm(req, env)
+    if (url.pathname === '/api/llm-info') return Response.json({ model: llmModel(env) })
     const m = url.pathname.match(/^\/ws\/([A-Za-z0-9]+)$/)
     if (m) {
       const code = normaliseCode(m[1])
@@ -79,7 +167,14 @@ interface Saved {
   state: GameState | null
   chat: ChatMsg[]
   gameId: string
+  /** 這一局的 LLM 玩家：座位、各自的說話風格與筆記、想法紀錄、已呼叫次數 */
+  llm?: { seats: number[]; personas: Record<number, string>; memos: Record<number, string>; notes: LlmNote[]; calls: number }
 }
+
+/** 每局最多呼叫幾次模型（超過就全部交給規則式 AI），避免把每日免費額度用完 */
+const MAX_LLM_CALLS = 60
+const SAY_GAP_MS = 6_000
+const REPLY_GAP_MS = 12_000
 
 const GRACE_MS = 15_000
 const IDLE_DELETE_MS = 7 * 24 * 3600_000
@@ -95,6 +190,9 @@ export class Room extends DurableObject<Env> {
   private runner: GameRunner | null = null
   private grace = new Map<string, ReturnType<typeof setTimeout>>()
   private saveTimer: ReturnType<typeof setTimeout> | undefined
+  private brains = new Map<number, LlmBrain>()
+  private lastSay = new Map<number, number>()
+  private lastReply = 0
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
@@ -116,7 +214,7 @@ export class Room extends DurableObject<Env> {
         code,
         ownerId: '',
         members: [],
-        settings: { count: 5, setupIdx: 0, alliance: false },
+        settings: { count: 5, setupIdx: 0, alliance: false, llm: llmModel(this.env) ? 1 : 0 },
         started: false,
         config: null,
         state: null,
@@ -174,7 +272,14 @@ export class Room extends DurableObject<Env> {
 
   private roomInfo(): RoomInfo {
     const d = this.d!
-    return { code: d.code, ownerId: d.ownerId, members: d.members.map((m) => ({ ...m })), settings: { ...d.settings }, started: d.started }
+    return {
+      code: d.code,
+      ownerId: d.ownerId,
+      members: d.members.map((m) => ({ ...m })),
+      settings: { ...d.settings, llm: d.settings.llm ?? 0 },
+      started: d.started,
+      llmModel: llmModel(this.env),
+    }
   }
 
   private packetFor(seat: number): GamePacket | null {
@@ -186,6 +291,9 @@ export class Room extends DurableObject<Env> {
       deadline: r.deadline,
       aiControlled: this.d.members.filter((m) => m.seat != null && !r.isHuman(m.seat)).map((m) => m.seat!),
       gameId: this.d.gameId,
+      llmSeats: this.d.llm?.seats ?? [],
+      thinking: r.thinking,
+      llmNotes: r.state.result ? this.d.llm?.notes : undefined,
     }
   }
 
@@ -241,7 +349,10 @@ export class Room extends DurableObject<Env> {
       }
       case 'chat': {
         const text = String(msg.text ?? '').trim().slice(0, 300)
-        if (text) this.pushChat({ id: crypto.randomUUID(), clientId: m.clientId, name: m.name, text, ts: Date.now() })
+        if (text) {
+          this.pushChat({ id: crypto.randomUUID(), clientId: m.clientId, name: m.name, text, ts: Date.now() })
+          this.maybeReply(text)
+        }
         break
       }
       case 'voice':
@@ -337,6 +448,7 @@ export class Room extends DurableObject<Env> {
     if (!(next.setupIdx >= 0 && next.setupIdx < FACTION_SETUPS[next.count].length)) next.setupIdx = 0
     if (FACTION_SETUPS[next.count][next.setupIdx][2] < 2) next.alliance = false
     next.alliance = !!next.alliance
+    next.llm = llmModel(this.env) ? Math.max(0, Math.min(3, Number(next.llm) || 0, next.count - d.members.length)) : 0
     d.settings = next
     this.broadcastRoom()
   }
@@ -378,10 +490,18 @@ export class Room extends DurableObject<Env> {
     d.state = null
     d.started = true
     d.gameId = crypto.randomUUID()
+    // 電腦補位的前幾位交給 LLM，各自抽一種說話風格
+    const nLlm = llmModel(this.env) ? Math.max(0, Math.min(d.settings.llm ?? 0, n - humans.length)) : 0
+    const seats = Array.from({ length: nLlm }, (_, i) => humans.length + i)
+    const styles = [...PERSONAS].sort(() => Math.random() - 0.5)
+    d.llm = { seats, personas: Object.fromEntries(seats.map((s, i) => [s, styles[i % styles.length].id])), memos: {}, notes: [], calls: 0 }
+    this.brains.clear()
+    this.lastSay.clear()
     this.runner?.dispose()
     this.runner = null
     this.ensureRunner()
-    this.system(`遊戲開始！${n} 人局，${n - humans.length} 位電腦補位。`)
+    const who = seats.map((s) => config.players[s].name).join('、')
+    this.system(`遊戲開始！${n} 人局，${n - humans.length} 位電腦補位${nLlm ? `，其中 ${who} 由語言模型（LLM）決定行動，會在聊天室說話` : ''}。`)
     this.broadcastRoom()
     this.pushGame()
   }
@@ -391,7 +511,7 @@ export class Room extends DurableObject<Env> {
     const d = this.d!
     if (this.runner || !d.started || !d.config) return
     const seats = d.members.filter((m) => m.seat != null).map((m) => m.seat!)
-    this.runner = new GameRunner(d.config, seats, { aiDelay: 750, timeouts: ONLINE_TIMEOUTS }, d.state ?? undefined)
+    this.runner = new GameRunner(d.config, seats, { aiDelay: 750, timeouts: ONLINE_TIMEOUTS, brain: this.makeBrain() }, d.state ?? undefined)
     this.runner.subscribe(() => this.pushGame())
     // 還沒回來的人先給一段時間
     for (const m of d.members) {
@@ -407,6 +527,93 @@ export class Room extends DurableObject<Env> {
     }
   }
 
+  // ───────── LLM 玩家 ─────────
+
+  private brainOf(seat: number): LlmBrain {
+    let b = this.brains.get(seat)
+    if (!b) {
+      const persona = PERSONAS.find((p) => p.id === this.d?.llm?.personas[seat]) ?? PERSONAS[0]
+      b = new LlmBrain((messages, o) => runLlm(this.env, messages, o.maxTokens), { persona, timeoutMs: 10_000 })
+      b.memo = this.d?.llm?.memos[seat] ?? ''
+      this.brains.set(seat, b)
+    }
+    return b
+  }
+
+  private recentChat() {
+    return (this.d?.chat ?? [])
+      .filter((c) => !c.system)
+      .slice(-6)
+      .map((c) => `${c.name}：${c.text}`)
+  }
+
+  private makeBrain(): Brain | undefined {
+    if (!llmModel(this.env)) return undefined
+    return {
+      wants: (seat, view) => {
+        const l = this.d?.llm
+        return !!l && l.seats.includes(seat) && l.calls < MAX_LLM_CALLS && this.brainOf(seat).wants(view)
+      },
+      decide: async (seat, view) => {
+        const l = this.d?.llm
+        if (!l) return null
+        l.calls++
+        const gameId = this.d?.gameId
+        const { action, trace } = await this.brainOf(seat).decide(view, this.recentChat())
+        if (!this.d || this.d.gameId !== gameId || this.d.llm !== l) return null // 這局已經結束或重開了
+        l.memos[seat] = trace.memo
+        l.notes.push({
+          seat,
+          turn: trace.turn,
+          kind: trace.kind,
+          nOptions: trace.options.length,
+          chosen: trace.chosen,
+          think: trace.think,
+          say: trace.say,
+          ms: trace.ms,
+          outcome: trace.outcome,
+          error: trace.error,
+        })
+        if (l.notes.length > 120) l.notes.splice(0, l.notes.length - 120)
+        if (trace.say) this.llmSay(seat, trace.say)
+        return action
+      },
+    }
+  }
+
+  private llmSay(seat: number, text: string) {
+    const d = this.d
+    const name = d?.config?.players[seat]?.name
+    if (!d || !name || !text) return
+    const now = Date.now()
+    if (now - (this.lastSay.get(seat) ?? 0) < SAY_GAP_MS) return
+    this.lastSay.set(seat, now)
+    this.pushChat({ id: crypto.randomUUID(), clientId: `llm:${seat}`, name, text, ts: now, llm: true })
+  }
+
+  /** 真人在聊天室說話時，讓一位 LLM 玩家回一句（有冷卻時間，並計入每局的呼叫上限） */
+  private maybeReply(text: string) {
+    const d = this.d
+    const l = d?.llm
+    const r = this.runner
+    if (!d || !l || !r || !d.started || r.state.result || l.calls >= MAX_LLM_CALLS) return
+    const alive = l.seats.filter((s) => r.state.players[s]?.status === 'alive')
+    if (!alive.length || Date.now() - this.lastReply < REPLY_GAP_MS) return
+    this.lastReply = Date.now()
+    const named = alive.find((s) => text.includes(r.state.players[s].name))
+    const seat = named ?? alive[Math.floor(Math.random() * alive.length)]
+    l.calls++
+    const gameId = d.gameId
+    void this.brainOf(seat)
+      .reply(viewFor(r.state, seat), this.recentChat())
+      .then((say) => {
+        if (say && this.d?.gameId === gameId && this.d.started) {
+          this.lastSay.delete(seat)
+          this.llmSay(seat, say)
+        }
+      })
+  }
+
   private backToRoom() {
     const d = this.d!
     this.runner?.dispose()
@@ -414,6 +621,8 @@ export class Room extends DurableObject<Env> {
     d.started = false
     d.config = null
     d.state = null
+    d.llm = undefined
+    this.brains.clear()
     for (const t of this.grace.values()) stopTimer(t)
     d.members = d.members.filter((m) => m.connected)
     d.members.forEach((m) => (m.seat = null))

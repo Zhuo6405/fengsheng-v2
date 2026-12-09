@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 import type { Action, GameConfig } from '../../engine/types'
 import type { GameView } from '../../engine/view'
 import { viewFor } from '../../engine/view'
-import type { ChatMsg, RoomInfo } from '../../shared/protocol'
+import type { ChatMsg, LlmNote, RoomInfo } from '../../shared/protocol'
 import { GameRunner } from '../../shared/runner'
 import type { VoiceMesh } from '../net/voice'
 
@@ -15,6 +15,10 @@ export interface GameController {
   waitingOn: number[]
   deadline: number | null
   aiControlled: number[]
+  /** 由 LLM 決定行動的座位、正在等 LLM 回覆的座位、對局結束後公開的想法紀錄（連線模式才有） */
+  llmSeats?: number[]
+  thinking?: number | null
+  llmNotes?: LlmNote[]
 }
 
 /** 連線模式才有的：聊天、語音、房間資訊 */
