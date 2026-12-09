@@ -113,7 +113,7 @@ export class LlmBrain {
   }
 
   async decide(v: GameView, recentChat: string[] = []): Promise<DecideResult> {
-    const options: Option[] = buildOptions(v)
+    const options: Option[] = buildOptions(v, this.cfg.promptVersion >= 6)
     const d = v.decision!
     const kind = d.type === 'priority' ? d.ctx : d.type
     const messages: Msg[] = [

@@ -21,8 +21,8 @@ export interface Msg {
 }
 
 /** 提示詞版本：每次調整都加一版，實驗室可以切換比較 */
-export type PromptVersion = 1 | 2 | 3 | 4 | 5
-export const LATEST_PROMPT: PromptVersion = 5
+export type PromptVersion = 1 | 2 | 3 | 4 | 5 | 6
+export const LATEST_PROMPT: PromptVersion = 6
 
 const RULES = `你正在玩隱藏身份桌遊《風聲》，你是其中一位玩家。規則重點：
 - 身份保密。潛伏戰線（紅）：任一位成員面前集滿 3 張紅色情報，全隊獲勝。軍情局（藍）：任一位成員面前集滿 3 張藍色情報，全隊獲勝。特工：獨自完成角色卡上的機密任務。
@@ -40,6 +40,11 @@ const OUTPUT2 = `只輸出一個 JSON 物件，欄位順序固定，先寫 choic
 - say 大約每兩三次決定說一句，要符合你的說話風格，可以試探、喊冤、帶風向；不要重複自己在聊天室說過的話；這次不想說就給空字串。
 - 只能根據「最近發生的事」與桌面資訊推理，不要編造沒發生過的事。`
 
+/** 第 6 版：看完第二場線上對局後補的（理由夾英文、聊天把自己要的顏色講出來、每句都開口） */
+const OUTPUT6 = `補充規定：
+- think、say、memo 一律用繁體中文。
+- say 是說給所有人聽的：絕對不要說出你要哪一種顏色、你不要哪一種顏色、或「我方」是誰。大約每三次決定才說一句。`
+
 const OUTPUT = `只輸出一個 JSON 物件，不要有其他文字：
 {"think":"一句話說明理由（40 字內）","choice":選項編號,"say":"要在聊天室公開說的一句話（25 字內，沒話說就留空字串）","memo":"給之後的自己看的筆記：你懷疑誰是敵是友、依據是什麼（60 字內）"}`
 
@@ -53,6 +58,7 @@ export function systemPrompt(persona: Persona, pv: PromptVersion): string {
   if (pv >= 3) parts.push(pv >= 5 ? `${STRATEGY}\n${STRATEGY5}` : STRATEGY)
   parts.push(`你的說話風格：${persona.name}——${persona.style}。聊天內容是公開的，可以虛張聲勢或誤導，但用繁體中文、不要洩漏你實際的身份牌。`)
   parts.push(pv >= 2 ? OUTPUT2 : OUTPUT)
+  if (pv >= 6) parts.push(OUTPUT6)
   return parts.join('\n\n')
 }
 

@@ -144,7 +144,7 @@ async function game() {
   await page.goto(`${BASE}/?room=${code}`)
   await page.getByRole('button', { name: '加入房間' }).click()
   await page.getByText('LLM 玩家（電腦補位').waitFor({ timeout: 20_000 })
-  await wait(1500)
+  await wait(4000)
   await shot('room')
 
   bot.send({ t: 'start' })
@@ -208,6 +208,12 @@ async function game() {
     await wait(600)
     await shot('notes')
     await page.locator('.result').screenshot({ path: `${OUT}/game-notes-panel.png` })
+    // 慢慢往下捲，讓錄影帶到每一筆想法
+    for (let i = 0; i < 8; i++) {
+      await page.locator('.llm-notes ol').evaluate((el) => el.scrollBy({ top: 220, behavior: 'smooth' }))
+      await wait(1400)
+      if (i === 2 || i === 5) await shot('notes-more')
+    }
   }
   const g = bot.game!
   writeFileSync(
