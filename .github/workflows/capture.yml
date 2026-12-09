@@ -21,6 +21,9 @@ on:
         description: LLM 玩家人數（game）
         default: '2'
 
+permissions:
+  contents: write
+
 jobs:
   capture:
     runs-on: ubuntu-latest
@@ -44,8 +47,21 @@ jobs:
           MAXCALLS: ${{ inputs.maxcalls }}
           GAMES: ${{ inputs.games }}
           LLM: ${{ inputs.llm }}
-      - uses: actions/upload-artifact@v4
+      - name: Save results to the captures branch
         if: always()
-        with:
-          name: capture-${{ inputs.mode }}-v${{ inputs.pv }}-seed${{ inputs.seed }}-${{ github.run_id }}
-          path: capture-out
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          dest="runs/${{ github.run_id }}-${{ inputs.mode }}-v${{ inputs.pv }}-seed${{ inputs.seed }}"
+          if git fetch --depth 1 origin captures; then
+            git worktree add ../captures FETCH_HEAD
+            git -C ../captures switch -C captures
+          else
+            git worktree add --detach ../captures
+            git -C ../captures switch --orphan captures
+          fi
+          mkdir -p "../captures/$dest"
+          cp -r capture-out/. "../captures/$dest/"
+          git -C ../captures add -A
+          git -C ../captures commit -m "Capture ${{ inputs.mode }} v${{ inputs.pv }} seed ${{ inputs.seed }}" || exit 0
+          git -C ../captures push origin captures
